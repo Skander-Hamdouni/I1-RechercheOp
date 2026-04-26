@@ -16,6 +16,8 @@ Valeurs de n testées (§3.3.3) : 10, 40, 100, 400, 1000, 4000, 10000
 import time
 import numpy as np
 import matplotlib.pyplot as plt
+import json
+import os
 
 from transport import (
     nord_ouest, balas_hammer, marche_pied,
@@ -60,7 +62,7 @@ def _executer_marche_pied(x, couts):
         pass
 
 
-def mesurer_temps(n, nb_repetitions=100):
+def mesurer_temps(n, nb_repetitions=100, fichier_sauvegarde="resultats_complexite.json"):
     """
     Pour une taille n donnée, mesure sur nb_repetitions problèmes aléatoires :
       θ_NO : temps de Nord-Ouest
@@ -70,40 +72,61 @@ def mesurer_temps(n, nb_repetitions=100):
 
     Retourne un dict avec listes de longueur nb_repetitions.
     """
-    theta_NO = []
-    theta_BH = []
-    t_NO     = []
-    t_BH     = []
+    donnees = {}
+    resultats = {
+        'theta_NO': [],
+        'theta_BH': [],
+        't_NO': [],
+        't_BH': [],
+    }
 
-    for _ in range(nb_repetitions):
+    if os.path.exists(fichier_sauvegarde):
+        with open(fichier_sauvegarde, 'r', encoding='utf-8') as f:
+            donnees = json.load(f)
+            if str(n) in donnees:
+                resultats = donnees[str(n)]
+
+    deja_faits = len(resultats['theta_NO'])
+    a_faire = nb_repetitions - deja_faits
+
+    if a_faire <= 0:
+        print(f"Déjà complété pour n = {n} ({deja_faits}/{nb_repetitions} itérations).")
+        return resultats
+    
+    print(f" Reprise pour n = {n} : {deja_faits}/{nb_repetitions} déjà faits. Reste {a_faire}.")
+
+    for i in range(a_faire):
+        iteration_actuelle = deja_faits + i + 1
         couts, provisions, demandes = generer_probleme_aleatoire(n)
 
         # --- Nord-Ouest ---
         t0 = time.perf_counter()
         x_no = nord_ouest(provisions, demandes)
-        theta_NO.append(time.perf_counter() - t0)
+        resultats['theta_NO'].append(time.perf_counter() - t0)
 
         # --- Balas-Hammer ---
         t0 = time.perf_counter()
         x_bh = balas_hammer(couts, provisions, demandes)
-        theta_BH.append(time.perf_counter() - t0)
+        resultats['theta_BH'].append(time.perf_counter() - t0)
 
         # --- Marche-pied depuis Nord-Ouest ---
         t0 = time.perf_counter()
         _executer_marche_pied(x_no, couts)
-        t_NO.append(time.perf_counter() - t0)
+        resultats['t_NO'].append(time.perf_counter() - t0)
 
         # --- Marche-pied depuis Balas-Hammer ---
         t0 = time.perf_counter()
         _executer_marche_pied(x_bh, couts)
-        t_BH.append(time.perf_counter() - t0)
+        resultats['t_BH'].append(time.perf_counter() - t0)
 
-    return {
-        'theta_NO': theta_NO,
-        'theta_BH': theta_BH,
-        't_NO':     t_NO,
-        't_BH':     t_BH,
-    }
+        donnees[str(n)] = resultats
+        with open(fichier_sauvegarde, 'w', encoding='utf-8') as f:
+            json.dump(donnees, f, indent=4)
+
+        if iteration_actuelle % 20 == 0 or iteration_actuelle == nb_repetitions:
+            print(f"[n={n}] Avancement : {iteration_actuelle}/{nb_repetitions} sauvegardé.")
+
+    return resultats
 
 
 # ---------------------------------------------------------------------------
@@ -121,14 +144,14 @@ def lancer_etude(valeurs_n=None, nb_repetitions=100):
     Les graphiques sont affichés (sans customisation, matplotlib par défaut).
     """
     if valeurs_n is None:
-        # Valeurs imposées par le projet (§3.3.3)
-        # 10^4 peut être très long selon la machine
         valeurs_n = [10, 40, 100, 400, 1000, 4000, 10000]
+
+    fichier_sauvegarde = "resultats_complexite.json"
 
     resultats = {}
     for n in valeurs_n:
         print(f"  Mesure pour n = {n} ...")
-        resultats[n] = mesurer_temps(n, nb_repetitions)
+        resultats[n] = mesurer_temps(n, nb_repetitions, fichier_sauvegarde)
 
     # Préparer les données
     theta_NO_max = [max(resultats[n]['theta_NO']) for n in valeurs_n]
