@@ -264,11 +264,11 @@ def _construire_adjacence(x, n, m):
     Une arête (i, j) existe si x[i][j] != 0.
     """
     adj = {v: [] for v in range(n + m)}
-    for i in range(n):
-        for j in range(m):
-            if x[i][j] != 0:
-                adj[i].append(n + j)
-                adj[n + j].append(i)
+    sources, cibles = np.nonzero(x)
+    for i, j in zip(sources, cibles):
+        cible_index = n + j
+        adj[i].append(cible_index)
+        adj[cible_index].append(i)
     return adj
 
 
@@ -511,7 +511,7 @@ def rendre_non_degenere(x, couts):
 
 def _compter_aretes(x):
     """Compte le nombre d'arêtes basiques (x[i][j] != 0)."""
-    return int(np.sum(x != 0))
+    return np.count_nonzero(x)
 
 
 # ---------------------------------------------------------------------------
@@ -538,23 +538,21 @@ def calcul_potentiels(x, couts):
     E    = np.full(N, np.nan)
     E[0] = 0.0
 
+    adj = _construire_adjacence(x, n, m)
+
     # BFS sur l'arbre basique pour propager les potentiels
     file = deque([0])
     while file:
         v = file.popleft()
-        if v < n:
-            # v est une source i ; chercher les cibles j liées
-            for j in range(m):
-                if x[v][j] != 0 and np.isnan(E[n + j]):
-                    E[n + j] = E[v] - couts[v][j]
-                    file.append(n + j)
-        else:
-            # v est une cible n+j ; chercher les sources i liées
-            j = v - n
-            for i in range(n):
-                if x[i][j] != 0 and np.isnan(E[i]):
-                    E[i] = E[v] + couts[i][j]
-                    file.append(i)
+        for w in adj[v]:
+            if np.isnan(E[w]):
+                if v < n:
+                    # v est une source, w est une cible
+                    E[w] = E[v] - couts[v][w - n]
+                else:
+                    # v est une cible, w est une source
+                    E[w] = E[v] + couts[w][v - n]
+                file.append(w)
 
     return E
 
@@ -573,13 +571,13 @@ def calcul_couts_marginaux(x, couts, E):
     Si tous d(s,t) ≥ 0 → proposition optimale.
     """
     n, m = x.shape
-    d    = np.zeros((n, m), dtype=float)
 
-    for i in range(n):
-        for j in range(m):
-            if x[i][j] == 0:
-                d[i][j] = couts[i][j] - (E[i] - E[n + j])
-            # arête basique : d = 0 (par définition des potentiels)
+    E_sources = E[:n].reshape(-1, 1) # Colonne
+    E_cibles = E[n:].reshape(1, -1) # Ligne
+
+    d = couts - (E_sources - E_cibles)
+
+    d[x != 0] = 0.0
 
     return d
 
