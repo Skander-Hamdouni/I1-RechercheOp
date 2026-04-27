@@ -598,10 +598,12 @@ def trouver_cycle_marche_pied(x, i_star, j_star, n):
     Lien avec le cours (§1.4.2) : dans un arbre, l'ajout d'une arête crée
     un unique cycle.
     """
-    x_temp = x.copy()
-    x_temp[i_star][j_star] = 1e-10   # marquer comme basique temporairement
+    x[i_star][j_star] = 1e-10  # Ajouter temporairement l'arête
 
-    cycle_sommets = trouver_cycle(x_temp)
+    cycle_sommets = trouver_cycle(x)
+
+    x[i_star][j_star] = 0.0   # Retirer l'arête temporaire
+
     if cycle_sommets is None:
         return None
 
@@ -716,6 +718,81 @@ def marche_pied(x, couts):
         x = yield from _corriger_degenere(x, couts, n, m)
 
 
+def marche_pied_benchmark(x, couts):
+    """
+    Version sans yield ni copy() pour benchmarker la méthode du marche-pied.
+    """
+    n, m = couts.shape
+
+    while True:
+        cycle = trouver_cycle(x)
+        if cycle is None:
+            break
+        x, _ = maximiser_sur_cycle(x, cycle, n)
+
+    nb_requis = n + m - 1
+    while np.count_nonzero(x) < nb_requis:
+        comps = composantes_connexes(x)
+        comp_map = np.zeros(n + m, dtype=int)
+        for c_idx, comp in enumerate(comps):
+            for v in comp:
+                comp_map[v] = c_idx
+        comp_sources = comp_map[:n].reshape(-1, 1)
+        comp_cibles = comp_map[n:].reshape(1, -1)
+        
+        # On relie uniquement des composantes différentes pour ne PAS créer de cycle
+        valid_edges = (x == 0) & (comp_sources != comp_cibles)
+        if not np.any(valid_edges):
+            valid_edges = (x == 0)
+            
+        couts_masked = np.where(valid_edges, couts, np.inf)
+        idx = np.unravel_index(np.argmin(couts_masked), couts_masked.shape)
+        x[idx] = 1e-10
+
+    while True:
+        E = calcul_potentiels(x, couts)
+        d = calcul_couts_marginaux(x, couts, E)
+        
+        d_min = np.min(d[x == 0]) if np.any(x == 0) else 0
+        if d_min >= -1e-9:
+            return x # Optimum trouvé !
+            
+        masque = (x == 0)
+        d_masked = np.where(masque, d, np.inf)
+        idx = np.unravel_index(np.argmin(d_masked), d.shape)
+        i_star, j_star = int(idx[0]), int(idx[1])
+        
+        x[i_star][j_star] = 1e-10
+        cycle_sommets = trouver_cycle(x)
+        x[i_star][j_star] = 0.0
+        
+        # Sécurité : Si l'arête ne ferme aucun cycle, on l'ajoute comme base et on continue
+        if cycle_sommets is None:
+            x[i_star][j_star] = 1e-10
+            continue
+        
+        aretes_cycle = []
+        for k in range(len(cycle_sommets) - 1):
+            u, v = cycle_sommets[k], cycle_sommets[k + 1]
+            aretes_cycle.append((u, v - n) if u < n else (v, u - n))
+            
+        # Sécurité : on ajoute ', 0' à la fin pour éviter le crash StopIteration
+        idx_star = next((k for k, (i, j) in enumerate(aretes_cycle) if i == i_star and j == j_star), 0)
+        
+        cycle_signe = [(i, j, '+' if (k - idx_star) % 2 == 0 else '-') for k, (i, j) in enumerate(aretes_cycle)]
+        
+        flux_neg = [x[i][j] for (i, j, s) in cycle_signe if s == '-']
+        theta = min(flux_neg) if flux_neg else 0
+        
+        for (i, j, signe) in cycle_signe:
+            if signe == '+': 
+                x[i][j] += theta
+            else: 
+                x[i][j] -= theta
+                if abs(x[i][j]) < 1e-9: 
+                    x[i][j] = 0.0
+
+
 def _corriger_degenere(x, couts, n, m):
     """
     Sous-générateur : corrige la dégénérescence (cycles puis connexité).
@@ -767,18 +844,24 @@ def _corriger_degenere(x, couts, n, m):
     while not est_connexe(x) or _compter_aretes(x) < nb_requis:
         comps = composantes_connexes(x)
 
-        non_basiques = [(couts[i][j], i, j)
-                        for i in range(n) for j in range(m)
-                        if x[i][j] == 0]
-        non_basiques.sort()
+        comp_map = np.zeros(n + m, dtype=int)
+        for c_idx, comp in enumerate(comps):
+            for v in comp:
+                comp_map[v] = c_idx
 
-        arete_ajoutee = None
-        for (_, i, j) in non_basiques:
-            x[i][j] = 1e-10
-            if est_acyclique(x):
-                arete_ajoutee = (i, j)
-                break
-            x[i][j] = 0.0
+        comp_sources = comp_map[:n].reshape(-1, 1)
+        comp_cibles  = comp_map[n:].reshape(1, -1)
+
+        valid_edges = (x == 0) & (comp_sources != comp_cibles)
+
+        if not np.any(valid_edges):
+            valid_edges = (x == 0)
+
+        couts_masked = np.where(valid_edges, couts, np.inf)
+        idx = np.unravel_index(np.argmin(couts_masked), couts_masked.shape)
+        arete_ajoutee = (int(idx[0]), int(idx[1]))
+
+        x[arete_ajoutee[0]][arete_ajoutee[1]] = 1e-10
 
         yield {
             'type':          'connexite',

@@ -20,9 +20,7 @@ import json
 import os
 
 from transport import (
-    nord_ouest, balas_hammer, marche_pied,
-    rendre_non_degenere, calcul_potentiels,
-    calcul_couts_marginaux, calcul_cout_total
+    nord_ouest, balas_hammer, marche_pied, marche_pied_benchmark
 )
 
 
@@ -56,10 +54,13 @@ def generer_probleme_aleatoire(n):
 # Mesure des temps d'exécution
 # ---------------------------------------------------------------------------
 
-def _executer_marche_pied(x, couts):
+def _executer_marche_pied(x, couts, isBenchmark=False):
     """Exécute le marche-pied jusqu'à l'optimum sans affichage."""
-    for _ in marche_pied(x.copy(), couts):
-        pass
+    if not isBenchmark:
+        for _ in marche_pied(x.copy(), couts):
+            pass
+    else:
+        marche_pied_benchmark(x, couts)
 
 
 def mesurer_temps(n, nb_repetitions=100, fichier_sauvegarde="resultats_complexite.json"):
@@ -111,20 +112,20 @@ def mesurer_temps(n, nb_repetitions=100, fichier_sauvegarde="resultats_complexit
 
         # --- Marche-pied depuis Nord-Ouest ---
         t0 = time.perf_counter()
-        _executer_marche_pied(x_no, couts)
+        _executer_marche_pied(x_no, couts, isBenchmark=True)
         resultats['t_NO'].append(time.perf_counter() - t0)
 
         # --- Marche-pied depuis Balas-Hammer ---
         t0 = time.perf_counter()
-        _executer_marche_pied(x_bh, couts)
+        _executer_marche_pied(x_bh, couts, isBenchmark=True)
         resultats['t_BH'].append(time.perf_counter() - t0)
 
-        donnees[str(n)] = resultats
-        with open(fichier_sauvegarde, 'w', encoding='utf-8') as f:
-            json.dump(donnees, f, indent=4)
-
-        if iteration_actuelle % 20 == 0 or iteration_actuelle == nb_repetitions:
-            print(f"[n={n}] Avancement : {iteration_actuelle}/{nb_repetitions} sauvegardé.")
+        if iteration_actuelle % 10 == 0 or iteration_actuelle == nb_repetitions:
+            donnees[str(n)] = resultats
+            with open(fichier_sauvegarde, 'w', encoding='utf-8') as f:
+                json.dump(donnees, f, indent=4)
+            
+            print(f"   [n={n}] Avancement : {iteration_actuelle}/{nb_repetitions} sauvegardé.")
 
     return resultats
 
@@ -144,7 +145,7 @@ def lancer_etude(valeurs_n=None, nb_repetitions=100):
     Les graphiques sont affichés (sans customisation, matplotlib par défaut).
     """
     if valeurs_n is None:
-        valeurs_n = [10, 40, 100, 400, 1000, 4000, 10000]
+        valeurs_n = [10, 40]
 
     fichier_sauvegarde = "resultats_complexite.json"
 
