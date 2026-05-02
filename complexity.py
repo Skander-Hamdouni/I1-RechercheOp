@@ -23,7 +23,6 @@ from transport import (
     nord_ouest, balas_hammer, marche_pied, marche_pied_benchmark
 )
 
-
 # ---------------------------------------------------------------------------
 # Génération aléatoire d'un problème de transport équilibré
 # ---------------------------------------------------------------------------
@@ -144,8 +143,18 @@ def lancer_etude(valeurs_n=None, nb_repetitions=100):
 
     Les graphiques sont affichés (sans customisation, matplotlib par défaut).
     """
+    try:
+        import psutil
+        p = psutil.Process(os.getpid())
+        p.cpu_affinity([2])
+        print("Le programme est verrouillé sur le coeur 2")
+    except ImportError:
+        print("psutil non installé. Affinité CPU par défaut")
+    except AttributeError:
+        print("cpu_affinity n'est pas supporté. Affinité CPU par défaut")
+
     if valeurs_n is None:
-        valeurs_n = [10, 40]
+        valeurs_n = [10, 40, 100, 400, 1000, 4000, 10000]
 
     fichier_sauvegarde = "resultats_complexite.json"
 
